@@ -1,0 +1,398 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Simple Integration Calculator</title>
+    <style>
+        :root {
+            --bg-color: #f8f9fa;
+            --card-bg: #ffffff;
+            --primary: #2563eb;
+            --text: #1f2937;
+            --border: #e5e7eb;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            background-color: var(--bg-color);
+            color: var(--text);
+            margin: 0;
+            padding: 20px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+
+        .container {
+            max-width: 900px;
+            width: 100%;
+            background: var(--card-bg);
+            padding: 24px;
+            border-radius: 12px;
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
+        }
+
+        h1 {
+            margin-top: 0;
+            font-size: 1.5rem;
+            color: #111827;
+            text-align: center;
+        }
+
+        .layout {
+            display: grid;
+            grid-template-columns: 320px 1fr;
+            gap: 24px;
+            margin-top: 20px;
+        }
+
+        @media (max-width: 768px) {
+            .layout {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        .controls {
+            display: flex;
+            flex-direction: column;
+            gap: 16px;
+        }
+
+        .input-group {
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+        }
+
+        label {
+            font-size: 0.875rem;
+            font-weight: 600;
+            color: #4b5563;
+        }
+
+        input {
+            padding: 10px;
+            border: 1px solid var(--border);
+            border-radius: 6px;
+            font-size: 1rem;
+            outline: none;
+            transition: border-color 0.2s;
+        }
+
+        input:focus {
+            border-color: var(--primary);
+            box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.1);
+        }
+
+        .bounds-group {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 12px;
+        }
+
+        .result-card {
+            background: #f0fdf4;
+            border: 1px solid #bbf7d0;
+            padding: 16px;
+            border-radius: 8px;
+            margin-top: 8px;
+        }
+
+        .result-title {
+            font-size: 0.875rem;
+            color: #166534;
+            font-weight: 600;
+            margin-bottom: 4px;
+        }
+
+        .result-value {
+            font-size: 1.75rem;
+            font-weight: 700;
+            color: #15803d;
+            font-family: monospace;
+        }
+
+        .error-message {
+            color: #dc2626;
+            background: #fef2f2;
+            border: 1px solid #fca5a5;
+            padding: 10px;
+            border-radius: 6px;
+            font-size: 0.875rem;
+            display: none;
+        }
+
+        .canvas-container {
+            position: relative;
+            width: 100%;
+            background: #fafafa;
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            overflow: hidden;
+            aspect-ratio: 1;
+        }
+
+        canvas {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            display: block;
+        }
+
+        .syntax-hint {
+            font-size: 0.75rem;
+            color: #6b7280;
+            margin-top: 4px;
+        }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h1>Definite Integration Calculator</h1>
+    
+    <div class="layout">
+        <div class="controls">
+            <div class="input-group">
+                <label for="fx">Function f(x)</label>
+                <input type="text" id="fx" value="x^2 - 2*x + 1" placeholder="e.g., x^2 + 2*x">
+                <div class="syntax-hint">Use standard math: +, -, *, /, ^, sin(x), cos(x), ln(x), Math.PI</div>
+            </div>
+
+            <div class="bounds-group">
+                <div class="input-group">
+                    <label for="bound-a">Lower Bound (a)</label>
+                    <input type="number" id="bound-a" value="0" step="any">
+                </div>
+                <div class="input-group">
+                    <label for="bound-b">Upper Bound (b)</label>
+                    <input type="number" id="bound-b" value="3" step="any">
+                </div>
+            </div>
+
+            <div id="error" class="error-message"></div>
+
+            <div class="result-card">
+                <div class="result-title">Definite Integral Value</div>
+                <div id="result" class="result-value">0.0000</div>
+            </div>
+        </div>
+
+        <div class="canvas-container">
+            <canvas id="graphCanvas"></canvas>
+        </div>
+    </div>
+</div>
+
+<script>
+    const canvas = document.getElementById('graphCanvas');
+    const ctx = canvas.getContext('2d');
+    const fxInput = document.getElementById('fx');
+    const inputA = document.getElementById('bound-a');
+    const inputB = document.getElementById('bound-b');
+    const resultDiv = document.getElementById('result');
+    const errorDiv = document.getElementById('error');
+
+    // Graph Display Window Settings
+    const xMin = -5;
+    const xMax = 5;
+    const yMin = -5;
+    const yMax = 5;
+
+    // Handle high DPI displays
+    function resizeCanvas() {
+        const rect = canvas.parentNode.getBoundingClientRect();
+        canvas.width = rect.width * window.devicePixelRatio;
+        canvas.height = rect.width * window.devicePixelRatio; // keep 1:1 ratio
+        ctx.scale(window.devicePixelRatio, window.devicePixelRatio);
+        calculateAndDraw();
+    }
+
+    // Safely parse user math text into a JavaScript function
+    function parseFunction(str) {
+        // Convert convenient syntax like x^2 into Math.pow(x,2)
+        let formatted = str
+            .replace(/\^/g, '**') // Exponents
+            .replace(/sin/g, 'Math.sin')
+            .replace(/cos/g, 'Math.cos')
+            .replace(/tan/g, 'Math.tan')
+            .replace(/log/g, 'Math.log')
+            .replace(/ln/g, 'Math.log')
+            .replace(/exp/g, 'Math.exp')
+            .replace(/pi/g, 'Math.PI')
+            .replace(/sqrt/g, 'Math.sqrt');
+
+        // Generate an executable JS function safely isolated from scope
+        return new Function('x', `with(Math) { return ${formatted}; }`);
+    }
+
+    // Map graph coordinates to pixel dimensions
+    function toPixelX(x, width) {
+        return ((x - xMin) / (xMax - xMin)) * width;
+    }
+
+    function toPixelY(y, height) {
+        return height - ((y - yMin) / (yMax - yMin)) * height;
+    }
+
+    function calculateAndDraw() {
+        const width = canvas.width / window.devicePixelRatio;
+        const height = canvas.height / window.devicePixelRatio;
+
+        ctx.clearRect(0, 0, width, height);
+        errorDiv.style.display = 'none';
+
+        let f;
+        try {
+            f = parseFunction(fxInput.value);
+            // Quick test to ensure function doesn't instantly crash
+            f(1);
+        } catch (e) {
+            errorDiv.textContent = "Invalid mathematical syntax.";
+            errorDiv.style.display = 'block';
+            return;
+        }
+
+        const a = parseFloat(inputA.value);
+        const b = parseFloat(inputB.value);
+
+        if (isNaN(a) || isNaN(b)) {
+            errorDiv.textContent = "Please enter valid bounds.";
+            errorDiv.style.display = 'block';
+            return;
+        }
+
+        // --- 1. Compute Definite Integral (Trapezoidal Rule) ---
+        const segments = 1000; 
+        const dx = (b - a) / segments;
+        let integralSum = 0;
+
+        if (segments > 0 && !isNaN(dx)) {
+            for (let i = 0; i < segments; i++) {
+                const x1 = a + i * dx;
+                const x2 = x1 + dx;
+                try {
+                    const y1 = f(x1);
+                    const y2 = f(x2);
+                    if (isFinite(y1) && isFinite(y2)) {
+                        integralSum += 0.5 * (y1 + y2) * dx;
+                    }
+                } catch(e) {}
+            }
+        }
+        
+        // Output result formatted nicely
+        resultDiv.textContent = Number(integralSum.toFixed(5)).toString();
+
+        // --- 2. Draw Cartesians Axis System ---
+        ctx.strokeStyle = '#d1d5db';
+        ctx.lineWidth = 1;
+        
+        // Y-Axis
+        const pixelX0 = toPixelX(0, width);
+        ctx.beginPath();
+        ctx.moveTo(pixelX0, 0);
+        ctx.lineTo(pixelX0, height);
+        ctx.stroke();
+
+        // X-Axis
+        const pixelY0 = toPixelY(0, height);
+        ctx.beginPath();
+        ctx.moveTo(0, pixelY0);
+        ctx.lineTo(width, pixelY0);
+        ctx.stroke();
+
+        // --- 3. Draw Integrated Area Shading ---
+        ctx.fillStyle = 'rgba(37, 99, 235, 0.15)'; // Translucent blue area
+        ctx.beginPath();
+        
+        // Map the perimeter of the integration bounds down to the zero axis
+        let areaPolygonsStarted = false;
+        const areaResolution = 200;
+        const areaStep = (b - a) / areaResolution;
+
+        for (let i = 0; i <= areaResolution; i++) {
+            const x = a + i * areaStep;
+            try {
+                const y = f(x);
+                if (isFinite(y)) {
+                    const px = toPixelX(x, width);
+                    const py = toPixelY(y, height);
+                    if (!areaPolygonsStarted) {
+                        ctx.moveTo(toPixelX(a, width), pixelY0);
+                        areaPolygonsStarted = true;
+                    }
+                    ctx.lineTo(px, py);
+                }
+            } catch(e) {}
+        }
+        if (areaPolygonsStarted) {
+            ctx.lineTo(toPixelX(b, width), pixelY0);
+            ctx.closePath();
+            ctx.fill();
+        }
+
+        // --- 4. Draw Bound Vertical Markers ---
+        ctx.strokeStyle = '#ef4444';
+        ctx.lineWidth = 1.5;
+        ctx.setLineDash([4, 4]);
+        
+        // Draw line a
+        ctx.beginPath();
+        ctx.moveTo(toPixelX(a, width), 0);
+        ctx.lineTo(toPixelX(a, width), height);
+        ctx.stroke();
+
+        // Draw line b
+        ctx.beginPath();
+        ctx.moveTo(toPixelX(b, width), 0);
+        ctx.lineTo(toPixelX(b, width), height);
+        ctx.stroke();
+        ctx.setLineDash([]); // Reset line dash
+
+        // --- 5. Draw the Function Curve f(x) ---
+        ctx.strokeStyle = '#2563eb';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        
+        let firstPoint = true;
+        for (let pixelX = 0; pixelX <= width; pixelX++) {
+            // Percent across screen scaled to our math bounds
+            const x = xMin + (pixelX / width) * (xMax - xMin);
+            try {
+                const y = f(x);
+                if (isFinite(y)) {
+                    const pixelY = toPixelY(y, height);
+                    if (firstPoint) {
+                        ctx.moveTo(pixelX, pixelY);
+                        firstPoint = false;
+                    } else {
+                        ctx.lineTo(pixelX, pixelY);
+                    }
+                } else {
+                    firstPoint = true; // Break line path if function yields NaN/Infinity
+                }
+            } catch (e) {
+                firstPoint = true;
+            }
+        }
+        ctx.stroke();
+    }
+
+    // Event listeners for UI reactive live calculations
+    fxInput.addEventListener('input', calculateAndDraw);
+    inputA.addEventListener('input', calculateAndDraw);
+    inputB.addEventListener('input', calculateAndDraw);
+    window.addEventListener('resize', resizeCanvas);
+
+    // Initial load setup
+    window.onload = () => {
+        resizeCanvas();
+    };
+</script>
+
+</body>
+</html>
